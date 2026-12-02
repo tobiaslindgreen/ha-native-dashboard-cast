@@ -1,1 +1,123 @@
-{}
+{
+  "title": "Native Dashboard Cast",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Native Dashboard Cast",
+        "menu_options": {
+          "display": "Add a display",
+          "defaults": "Set global defaults"
+        }
+      },
+      "display": {
+        "title": "Add a display",
+        "description": "Choose a media player from the Google Cast integration.",
+        "data": {
+          "entity_id": "Google Cast display",
+          "name": "Display name"
+        }
+      },
+      "view": {
+        "title": "Schedule a Lovelace view",
+        "description": "Enter the dashboard and view paths from Home Assistant. For a webpage, create a Lovelace view with a Webpage card first.",
+        "data": {
+          "dashboard_path": "Dashboard path",
+          "view_path": "View path",
+          "start": "Start time",
+          "end": "End time",
+          "gate": "Control entity",
+          "gate_state": "Required state",
+          "volume": "Volume percent",
+          "speaker_groups": "Speaker groups"
+        }
+      },
+      "defaults": {
+        "title": "Global settings",
+        "data": {
+          "interval": "Polling interval in seconds",
+          "start": "Default start time",
+          "end": "Default end time",
+          "gate": "Global control entity",
+          "gate_state": "Required state",
+          "notifications": "Notify when a display is offline",
+          "logging_level": "Log level"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This entry already exists.",
+      "not_cast": "This entity does not belong to Google Cast."
+    },
+    "error": {
+      "not_cast": "Choose a media player from Google Cast.",
+      "invalid_view": "Check the paths, times and volume.",
+      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure Native Dashboard Cast",
+        "menu_options": {
+          "add_view": "Add view",
+          "edit_view": "Edit view",
+          "remove_view": "Remove view"
+        },
+        "data": {
+          "interval": "Polling interval in seconds",
+          "start": "Default start time",
+          "end": "Default end time",
+          "gate": "Global control entity",
+          "gate_state": "Required state",
+          "notifications": "Notify when a display is offline",
+          "logging_level": "Log level"
+        }
+      },
+      "add_view": {
+        "title": "Add view",
+        "data": {
+          "dashboard_path": "Dashboard path",
+          "view_path": "View path",
+          "start": "Start time",
+          "end": "End time",
+          "gate": "Control entity",
+          "gate_state": "Required state",
+          "volume": "Volume percent",
+          "speaker_groups": "Speaker groups"
+        }
+      },
+      "edit_view": {
+        "title": "Choose a view to edit",
+        "data": {
+          "view": "View"
+        }
+      },
+      "edit_settings": {
+        "title": "Edit view",
+        "data": {
+          "dashboard_path": "Dashboard path",
+          "view_path": "View path",
+          "start": "Start time",
+          "end": "End time",
+          "gate": "Control entity",
+          "gate_state": "Required state",
+          "volume": "Volume percent",
+          "speaker_groups": "Speaker groups"
+        }
+      },
+      "remove_view": {
+        "title": "Choose a view to remove",
+        "data": {
+          "view": "View"
+        }
+      }
+    },
+    "abort": {
+      "last_view": "Keep at least one view or remove the display entry."
+    },
+    "error": {
+      "invalid_view": "Check the paths, times and volume.",
+      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
+    }
+  }
+}
