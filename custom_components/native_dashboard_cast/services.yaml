@@ -1,0 +1,67 @@
+stop_casting:
+  name: Stop casting
+  description: Pause the selected display or all displays until resumed.
+  fields:
+    entity_id:
+      name: Display
+      selector:
+        entity:
+          filter:
+            - integration: cast
+              domain: media_player
+resume_casting:
+  name: Resume casting
+  description: Resume scheduled casting for the selected display or all displays.
+  fields:
+    entity_id:
+      name: Display
+      selector:
+        entity:
+          filter:
+            - integration: cast
+              domain: media_player
+set_cast_delay:
+  name: Set cast check interval
+  description: Change the polling interval until Home Assistant restarts.
+  fields:
+    delay:
+      name: Seconds
+      required: true
+      selector:
+        number:
+          min: 5
+          max: 300
+          mode: box
+set_start_time:
+  name: Set default start time
+  description: Change the default start time until Home Assistant restarts.
+  fields:
+    time:
+      name: Start
+      required: true
+      selector:
+        time:
+set_end_time:
+  name: Set default end time
+  description: Change the default end time until Home Assistant restarts.
+  fields:
+    time:
+      name: End
+      required: true
+      selector:
+        time:
+set_logging_level:
+  name: Set logging level
+  description: Change log verbosity until Home Assistant restarts.
+  fields:
+    level:
+      name: Level
+      required: true
+      selector:
+        select:
+          options:
+            - debug
+            - info
+            - warning
+            - error
+            - critical
