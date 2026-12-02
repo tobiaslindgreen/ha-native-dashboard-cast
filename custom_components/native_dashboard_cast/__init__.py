@@ -1,4 +1,4 @@
-"""Keep Lovelace dashboards on Google Cast displays."""
+"""Keep registered web pages on Google Cast displays."""
 
 import logging
 from dataclasses import dataclass, field
@@ -122,6 +122,21 @@ def register_actions(hass: HomeAssistant, runtime: Runtime) -> None:
             update_settings,
             vol.Schema({vol.Required(argument): validator}),
         )
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Disable old Lovelace schedules until a registered webpage is added."""
+    if entry.version == 1:
+        data = dict(entry.data)
+        options = dict(entry.options)
+        if entry.unique_id != "defaults":
+            data["legacy_lovelace_views"] = options.get("views", data.get("views", []))
+            data["views"] = []
+            options.pop("views", None)
+        hass.config_entries.async_update_entry(
+            entry, data=data, options=options, version=2
+        )
+    return entry.version == 2
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

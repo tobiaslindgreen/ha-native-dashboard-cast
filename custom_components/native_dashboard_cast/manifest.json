@@ -1,12 +1,17 @@
 {
   "domain": "native_dashboard_cast",
   "name": "Native Dashboard Cast",
-  "codeowners": ["@tobiaslindgreen"],
+  "codeowners": [
+    "@tobiaslindgreen"
+  ],
   "config_flow": true,
-  "dependencies": ["cast", "lovelace", "persistent_notification"],
+  "dependencies": [
+    "cast",
+    "persistent_notification"
+  ],
   "documentation": "https://github.com/tobiaslindgreen/ha-native-dashboard-cast",
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/tobiaslindgreen/ha-native-dashboard-cast/issues",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

@@ -1,6 +1,7 @@
-"""Keep a selected Lovelace view on one Google Cast display."""
+"""Keep a registered webpage on one Google Cast display."""
 
 import asyncio
+import json
 import logging
 from time import monotonic
 
@@ -10,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
+from pychromecast.error import PyChromecastError
 
 from .model import BUSY_STATES, Defaults, active_view, receiver_mode
 
@@ -42,10 +44,10 @@ class Display:
         self.attempts = 0
         self.last_request: str | None = None
         self._selected: int | None = None
-        self._sent_view: int | None = None
+        self._pending_view: dict | None = None
+        self._owned_view: dict | None = None
         self._pending_until: float | None = None
         self._stop_until = 0.0
-        self._owns_receiver = False
         self._volume_set = False
         self._retry_at = 0.0
         self._failures = 0
@@ -60,8 +62,8 @@ class Display:
     def attributes(self) -> dict:
         return {
             "media_player": self.entity_id,
-            "scheduled_view": (
-                self.views[self._selected]["view_path"]
+            "scheduled_app_id": (
+                self.views[self._selected]["app_id"]
                 if self._selected is not None
                 else None
             ),
@@ -72,20 +74,23 @@ class Display:
     def restore(self, previous: "Display") -> None:
         """Keep ownership across an options reload on the same display."""
         if self.entity_id == previous.entity_id:
-            self._owns_receiver = previous._owns_receiver
+            self._owned_view = previous._owned_view
+            self._pending_view = previous._pending_view
             self._pending_until = previous._pending_until
             self.attempts = previous.attempts
             self.last_request = previous.last_request
 
-    def _mode(self) -> str:
+    def _receiver(self) -> tuple[str, str | None]:
         registered = er.async_get(self.hass).async_get(self.entity_id)
         if registered is None or registered.platform != "cast":
-            return "offline"
+            return "offline", None
         state = self.hass.states.get(self.entity_id)
-        return receiver_mode(
-            state.state if state else None,
-            state.attributes.get("app_id") if state else None,
-        )
+        app_id = state.attributes.get("app_id") if state else None
+        known_apps = {view["app_id"] for view in self.views}
+        for view in (self._owned_view, self._pending_view):
+            if view is not None:
+                known_apps.add(view["app_id"])
+        return receiver_mode(state.state if state else None, app_id, known_apps), app_id
 
     def _state(self, entity_id: str) -> str | None:
         state = self.hass.states.get(entity_id)
@@ -115,8 +120,8 @@ class Display:
 
     def _reset_cast(self) -> None:
         self._pending_until = None
-        self._owns_receiver = False
-        self._sent_view = None
+        self._pending_view = None
+        self._owned_view = None
         self._volume_set = False
 
     def _retry(self, now: float, reason: str) -> None:
@@ -124,6 +129,7 @@ class Display:
         delay = min(5 * 2 ** min(self._failures - 1, 6), MAX_RETRY_DELAY)
         self._retry_at = now + delay
         self._pending_until = None
+        self._pending_view = None
         _LOGGER.warning("%s: %s. Retry in %s seconds", self.entity_id, reason, delay)
         self._publish("retrying")
 
@@ -189,7 +195,7 @@ class Display:
 
     async def _check(self) -> None:
         now = monotonic()
-        mode = self._mode()
+        mode, app_id = self._receiver()
         selected = (
             None
             if self.paused
@@ -224,22 +230,30 @@ class Display:
 
         self._offline_since = None
         self._clear_notice()
-        if mode == "native" and self._pending_until is not None:
+        if (
+            mode == "receiver"
+            and self._pending_view
+            and app_id == self._pending_view["app_id"]
+        ):
+            self._owned_view = self._pending_view
+            self._pending_view = None
             self._pending_until = None
-            self._owns_receiver = True
+            self._volume_set = False
             self._retry_at = 0
             self._failures = 0
-        elif mode == "busy" or (mode == "idle" and self._owns_receiver):
+        elif mode == "busy":
             self._reset_cast()
             self._retry_at = 0
             self._failures = 0
+        elif self._owned_view and app_id != self._owned_view["app_id"]:
+            self._owned_view = None
         if mode == "busy":
             self._publish("paused" if self.paused else "media_active")
             return
 
         protected_views = [selected[1]] if selected else []
-        if self._sent_view is not None:
-            protected_views.append(self.views[self._sent_view])
+        if self._owned_view:
+            protected_views.append(self._owned_view)
         if any(
             self._state(group) in BUSY_STATES
             for view in protected_views
@@ -249,7 +263,7 @@ class Display:
             return
 
         if not selected:
-            if self._owns_receiver and mode == "native" and now >= self._stop_until:
+            if self._owned_view and mode == "receiver" and now >= self._stop_until:
                 self._stop_until = now + CONFIRM_TIMEOUT
                 try:
                     await self.hass.services.async_call(
@@ -258,38 +272,42 @@ class Display:
                         {"entity_id": self.entity_id},
                         blocking=True,
                     )
-                except HomeAssistantError as err:
+                except (HomeAssistantError, PyChromecastError, TimeoutError) as err:
                     _LOGGER.warning(
-                        "%s: could not stop dashboard: %s", self.entity_id, err
+                        "%s: could not stop the receiver: %s", self.entity_id, err
                     )
             if self._pending_until is not None and now >= self._pending_until:
-                self._reset_cast()
+                self._pending_until = None
+                self._pending_view = None
             self._publish("paused" if self.paused else "scheduled_off")
             return
 
-        index, view = selected
-        if mode == "native" and not self._owns_receiver:
-            self._publish("external_cast")
-            return
+        _, view = selected
         if self._pending_until is not None:
             if now < self._pending_until:
                 self._publish("starting")
             else:
-                self._retry(now, "The native Cast receiver did not appear")
+                self._retry(now, "The registered Cast receiver did not appear")
+            return
+        if mode == "receiver" and not self._owned_view:
+            self._publish("external_cast")
             return
         if now < self._stop_until:
             if mode != "idle":
                 self._publish("stopping")
                 return
             self._stop_until = 0
-        if self._owns_receiver and self._sent_view == index:
+        if self._owned_view and app_id == view["app_id"]:
+            if self._owned_view != view:
+                self._owned_view = view
+                self._volume_set = False
             await self._apply_volume(view)
             self._publish("casting")
             return
         if now < self._retry_at:
             self._publish("retrying")
             return
-        if not self.hass.services.has_service("cast", "show_lovelace_view"):
+        if not self.hass.services.has_service("media_player", "play_media"):
             self._retry(now, "The Google Cast action is unavailable")
             return
 
@@ -297,24 +315,21 @@ class Display:
         self.last_request = dt_util.now().isoformat()
         try:
             await self.hass.services.async_call(
-                "cast",
-                "show_lovelace_view",
+                "media_player",
+                "play_media",
                 {
                     "entity_id": self.entity_id,
-                    "dashboard_path": view["dashboard_path"],
-                    "view_path": view["view_path"],
+                    "media_content_type": "cast",
+                    "media_content_id": json.dumps({"app_id": view["app_id"]}),
                 },
                 blocking=True,
             )
-        except HomeAssistantError as err:
+        except (HomeAssistantError, PyChromecastError, TimeoutError) as err:
             self._retry(now, str(err))
             return
-        self._sent_view = index
-        self._volume_set = False
+        self._pending_view = view
         self._pending_until = now + CONFIRM_TIMEOUT
         self._publish("starting")
-        if mode == "native":
-            self.wake()
 
     async def _apply_volume(self, view: dict) -> None:
         volume = view.get("volume")
@@ -328,5 +343,5 @@ class Display:
                 {"entity_id": self.entity_id, "volume_level": volume / 100},
                 blocking=True,
             )
-        except HomeAssistantError as err:
+        except (HomeAssistantError, PyChromecastError, TimeoutError) as err:
             _LOGGER.warning("%s: could not set volume: %s", self.entity_id, err)

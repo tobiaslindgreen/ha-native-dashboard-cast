@@ -1,17 +1,37 @@
 """Shared configuration validation for the UI, YAML and actions."""
 
+from urllib.parse import urlsplit
+
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
 
-from .model import LEVELS, valid_path
+from .model import LEVELS
 
 
-def path(value: str) -> str:
-    """Validate a Lovelace dashboard or view path segment."""
-    if not valid_path(value):
-        raise vol.Invalid("Use a Lovelace path segment, such as kitchen")
+def page_url(value: str) -> str:
+    """Store the HTTPS address registered for the Cast app."""
+    try:
+        parsed = urlsplit(value)
+        parsed.port
+    except ValueError as err:
+        raise vol.Invalid("Invalid HTTPS address") from err
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
+        raise vol.Invalid("Use a full HTTPS URL without embedded credentials")
     return value
+
+
+def app_id(value: str) -> str:
+    """Normalize Google's receiver app ID and reject the Home Assistant receiver."""
+    validated = vol.Match(r"^[A-F0-9]{8}$")(value.strip().upper())
+    if validated in {"A078F6B0", "E8C28D3C", "CC1AD845", "84912283"}:
+        raise vol.Invalid("Enter the ID of your own Google Cast Web Receiver")
+    return validated
 
 
 def time_string(value) -> str:
@@ -32,8 +52,8 @@ GLOBAL_FIELDS = {
     vol.Optional("logging_level", default="warning"): vol.In(LEVELS),
 }
 VIEW_FIELDS = {
-    vol.Optional("dashboard_path", default="lovelace"): vol.All(cv.string, path),
-    vol.Required("view_path"): vol.All(cv.string, path),
+    vol.Required("page_url"): vol.All(cv.string, page_url),
+    vol.Required("app_id"): vol.All(cv.string, app_id),
     vol.Optional("start"): time_string,
     vol.Optional("end"): time_string,
     vol.Optional("gate"): cv.entity_id,

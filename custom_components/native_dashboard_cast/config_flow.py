@@ -30,8 +30,8 @@ GLOBAL_FORM = pro.Schema(
 )
 VIEW_FORM = pro.Schema(
     {
-        pro.Required("dashboard_path", default="lovelace"): str,
-        pro.Required("view_path"): str,
+        pro.Required("page_url"): str,
+        pro.Required("app_id"): str,
         pro.Optional("start"): TIME,
         pro.Optional("end"): TIME,
         pro.Optional("gate"): ENTITY,
@@ -45,7 +45,7 @@ VIEW_FORM = pro.Schema(
 class NativeCastConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Choose a Cast entity or configure settings shared by all displays."""
 
-    VERSION = 1
+    VERSION = 2
 
     async def async_step_user(self, user_input=None):
         return self.async_show_menu(
@@ -134,6 +134,8 @@ class NativeCastOptionsFlow(config_entries.OptionsFlow):
         if self.config_entry.unique_id == "defaults":
             previous = self.config_entry.options or self.config_entry.data
             return defaults_form(self, "init", user_input, previous)
+        if not self.views:
+            return await self.async_step_add_view()
         return self.async_show_menu(
             step_id="init", menu_options=["add_view", "edit_view", "remove_view"]
         )
@@ -176,7 +178,7 @@ class NativeCastOptionsFlow(config_entries.OptionsFlow):
 
     def _select_view(self, step):
         choices = {
-            str(index): f"{index + 1}. {view['dashboard_path']}/{view['view_path']}"
+            str(index): f"{index + 1}. {view['page_url']}"
             for index, view in enumerate(self.views)
         }
         return self.async_show_form(

@@ -1,11 +1,9 @@
 """Settings and receiver state rules."""
 
-import re
 from dataclasses import dataclass
 from datetime import time
 
 DOMAIN = "native_dashboard_cast"
-NATIVE_APP = "A078F6B0"
 IDLE_APPS = {None, "", "E8C28D3C"}
 IDLE_STATES = {"off", "idle", "standby", "on"}
 BUSY_STATES = {"playing", "paused", "buffering"}
@@ -63,17 +61,12 @@ def active_view(
     return None
 
 
-def receiver_mode(state: str | None, app_id: str | None) -> str:
+def receiver_mode(state: str | None, app_id: str | None, known_apps: set[str]) -> str:
     """Distinguish the native receiver, other apps, and a free display."""
     if state is None or state in UNAVAILABLE_STATES:
         return "offline"
-    if app_id == NATIVE_APP:
-        return "native"
+    if app_id in known_apps:
+        return "receiver"
     if app_id in IDLE_APPS and state in IDLE_STATES:
         return "idle"
     return "busy"
-
-
-def valid_path(path: str) -> bool:
-    """Accept dashboard and view slugs used by the native Cast action."""
-    return re.fullmatch(r"[a-zA-Z0-9_-]+", path) is not None
