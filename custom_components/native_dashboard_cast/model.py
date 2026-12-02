@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import time
 
 DOMAIN = "native_dashboard_cast"
+DASHCAST_APP_ID = "84912283"
 IDLE_APPS = {None, "", "E8C28D3C"}
 IDLE_STATES = {"off", "idle", "standby", "on"}
 BUSY_STATES = {"playing", "paused", "buffering"}
@@ -61,11 +62,11 @@ def active_view(
     return None
 
 
-def receiver_mode(state: str | None, app_id: str | None, known_apps: set[str]) -> str:
-    """Distinguish the native receiver, other apps, and a free display."""
+def receiver_mode(state: str | None, app_id: str | None) -> str:
+    """Distinguish DashCast, other apps, and a free display."""
     if state is None or state in UNAVAILABLE_STATES:
         return "offline"
-    if app_id in known_apps:
+    if app_id == DASHCAST_APP_ID:
         return "receiver"
     if app_id in IDLE_APPS and state in IDLE_STATES:
         return "idle"

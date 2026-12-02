@@ -1,5 +1,6 @@
 """Shared configuration validation for the UI, YAML and actions."""
 
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import voluptuous as vol
@@ -10,28 +11,29 @@ from .model import LEVELS
 
 
 def page_url(value: str) -> str:
-    """Store the HTTPS address registered for the Cast app."""
+    """Validate an HTTP or HTTPS webpage URL."""
     try:
         parsed = urlsplit(value)
         parsed.port
     except ValueError as err:
-        raise vol.Invalid("Invalid HTTPS address") from err
+        raise vol.Invalid("Invalid webpage address") from err
     if (
-        parsed.scheme != "https"
+        parsed.scheme not in {"http", "https"}
         or not parsed.hostname
         or parsed.username
         or parsed.password
+        or any(char.isspace() or ord(char) < 32 for char in value)
     ):
-        raise vol.Invalid("Use a full HTTPS URL without embedded credentials")
+        raise vol.Invalid("Use a full HTTP or HTTPS URL without embedded credentials")
     return value
 
 
-def app_id(value: str) -> str:
-    """Normalize Google's receiver app ID and reject the Home Assistant receiver."""
-    validated = vol.Match(r"^[A-F0-9]{8}$")(value.strip().upper())
-    if validated in {"A078F6B0", "E8C28D3C", "CC1AD845", "84912283"}:
-        raise vol.Invalid("Enter the ID of your own Google Cast Web Receiver")
-    return validated
+def device_ip(value: str) -> str:
+    """Normalize an optional direct network address for the display."""
+    try:
+        return str(ip_address(value.strip()))
+    except ValueError as err:
+        raise vol.Invalid("Enter an IP address for the Cast device") from err
 
 
 def time_string(value) -> str:
@@ -53,7 +55,6 @@ GLOBAL_FIELDS = {
 }
 VIEW_FIELDS = {
     vol.Required("page_url"): vol.All(cv.string, page_url),
-    vol.Required("app_id"): vol.All(cv.string, app_id),
     vol.Optional("start"): time_string,
     vol.Optional("end"): time_string,
     vol.Optional("gate"): cv.entity_id,
@@ -66,6 +67,7 @@ DISPLAY_SCHEMA = vol.Schema(
     {
         vol.Required("entity_id"): MEDIA_PLAYER,
         vol.Optional("name"): cv.string,
+        vol.Optional("device_ip"): vol.All(cv.string, device_ip),
         vol.Required("views"): vol.All([VIEW_SCHEMA], vol.Length(min=1)),
     }
 )

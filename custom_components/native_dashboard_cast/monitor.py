@@ -1,18 +1,19 @@
-"""Keep a registered webpage on one Google Cast display."""
+"""Keep a webpage on one Google Cast display."""
 
 import asyncio
-import json
 import logging
 from time import monotonic
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from pychromecast.error import PyChromecastError
 
+from .catt_runner import CattError, cast_site
 from .model import BUSY_STATES, Defaults, active_view, receiver_mode
 
 _LOGGER = logging.getLogger(__package__)
@@ -33,10 +34,12 @@ class Display:
         views: list[dict],
         defaults: Defaults,
         paused: bool,
+        device_ip: str | None = None,
     ) -> None:
         self.hass = hass
         self.title = title
         self.entity_id = entity_id
+        self.device_ip = device_ip
         self.views = views
         self.defaults = defaults
         self.paused = paused
@@ -62,35 +65,48 @@ class Display:
     def attributes(self) -> dict:
         return {
             "media_player": self.entity_id,
-            "scheduled_app_id": (
-                self.views[self._selected]["app_id"]
-                if self._selected is not None
-                else None
-            ),
+            "scheduled_page": self._selected + 1
+            if self._selected is not None
+            else None,
             "cast_requests": self.attempts,
             "last_request": self.last_request,
         }
 
     def restore(self, previous: "Display") -> None:
         """Keep ownership across an options reload on the same display."""
-        if self.entity_id == previous.entity_id:
+        if (
+            self.entity_id == previous.entity_id
+            and self.device_ip == previous.device_ip
+        ):
             self._owned_view = previous._owned_view
             self._pending_view = previous._pending_view
             self._pending_until = previous._pending_until
             self.attempts = previous.attempts
             self.last_request = previous.last_request
 
-    def _receiver(self) -> tuple[str, str | None]:
+    def _receiver(self) -> str:
         registered = er.async_get(self.hass).async_get(self.entity_id)
         if registered is None or registered.platform != "cast":
-            return "offline", None
+            return "offline"
         state = self.hass.states.get(self.entity_id)
-        app_id = state.attributes.get("app_id") if state else None
-        known_apps = {view["app_id"] for view in self.views}
-        for view in (self._owned_view, self._pending_view):
-            if view is not None:
-                known_apps.add(view["app_id"])
-        return receiver_mode(state.state if state else None, app_id, known_apps), app_id
+        return receiver_mode(
+            state.state if state else None,
+            state.attributes.get("app_id") if state else None,
+        )
+
+    def _device_target(self) -> str:
+        if self.device_ip:
+            return self.device_ip
+        entry = er.async_get(self.hass).async_get(self.entity_id)
+        if entry and entry.device_id:
+            device = dr.async_get(self.hass).async_get(entry.device_id)
+            if device and device.name:
+                return device.name
+        if entry and entry.original_name:
+            return entry.original_name
+        raise CattError(
+            "Could not find the Cast device name. Set the Hub IP in Configure."
+        )
 
     def _state(self, entity_id: str) -> str | None:
         state = self.hass.states.get(entity_id)
@@ -195,7 +211,7 @@ class Display:
 
     async def _check(self) -> None:
         now = monotonic()
-        mode, app_id = self._receiver()
+        mode = self._receiver()
         selected = (
             None
             if self.paused
@@ -230,11 +246,7 @@ class Display:
 
         self._offline_since = None
         self._clear_notice()
-        if (
-            mode == "receiver"
-            and self._pending_view
-            and app_id == self._pending_view["app_id"]
-        ):
+        if mode == "receiver" and self._pending_view:
             self._owned_view = self._pending_view
             self._pending_view = None
             self._pending_until = None
@@ -245,7 +257,7 @@ class Display:
             self._reset_cast()
             self._retry_at = 0
             self._failures = 0
-        elif self._owned_view and app_id != self._owned_view["app_id"]:
+        elif mode == "idle" and self._owned_view:
             self._owned_view = None
         if mode == "busy":
             self._publish("paused" if self.paused else "media_active")
@@ -287,17 +299,14 @@ class Display:
             if now < self._pending_until:
                 self._publish("starting")
             else:
-                self._retry(now, "The registered Cast receiver did not appear")
-            return
-        if mode == "receiver" and not self._owned_view:
-            self._publish("external_cast")
+                self._retry(now, "DashCast did not appear on the device")
             return
         if now < self._stop_until:
             if mode != "idle":
                 self._publish("stopping")
                 return
             self._stop_until = 0
-        if self._owned_view and app_id == view["app_id"]:
+        if self._owned_view and self._owned_view["page_url"] == view["page_url"]:
             if self._owned_view != view:
                 self._owned_view = view
                 self._volume_set = False
@@ -307,29 +316,18 @@ class Display:
         if now < self._retry_at:
             self._publish("retrying")
             return
-        if not self.hass.services.has_service("media_player", "play_media"):
-            self._retry(now, "The Google Cast action is unavailable")
-            return
-
-        self.attempts += 1
-        self.last_request = dt_util.now().isoformat()
         try:
-            await self.hass.services.async_call(
-                "media_player",
-                "play_media",
-                {
-                    "entity_id": self.entity_id,
-                    "media_content_type": "cast",
-                    "media_content_id": json.dumps({"app_id": view["app_id"]}),
-                },
-                blocking=True,
-            )
-        except (HomeAssistantError, PyChromecastError, TimeoutError) as err:
-            self._retry(now, str(err))
+            target = self._device_target()
+            self.attempts += 1
+            self.last_request = dt_util.now().isoformat()
+            self._publish("starting")
+            await cast_site(target, view["page_url"])
+        except CattError as err:
+            self._retry(monotonic(), str(err))
             return
         self._pending_view = view
-        self._pending_until = now + CONFIRM_TIMEOUT
-        self._publish("starting")
+        self._pending_until = monotonic() + CONFIRM_TIMEOUT
+        self.wake()
 
     async def _apply_volume(self, view: dict) -> None:
         volume = view.get("volume")

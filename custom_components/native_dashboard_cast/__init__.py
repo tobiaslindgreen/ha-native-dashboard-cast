@@ -1,4 +1,4 @@
-"""Keep registered web pages on Google Cast displays."""
+"""Keep web pages on Google Cast displays with catt."""
 
 import logging
 from dataclasses import dataclass, field
@@ -125,18 +125,24 @@ def register_actions(hass: HomeAssistant, runtime: Runtime) -> None:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Disable old Lovelace schedules until a registered webpage is added."""
-    if entry.version == 1:
-        data = dict(entry.data)
-        options = dict(entry.options)
-        if entry.unique_id != "defaults":
-            data["legacy_lovelace_views"] = options.get("views", data.get("views", []))
+    """Keep webpage URLs from v2 and retire old Lovelace paths."""
+    if entry.version not in (1, 2):
+        return entry.version == 3
+    data = dict(entry.data)
+    options = dict(entry.options)
+    if entry.unique_id != "defaults":
+        if entry.version == 1:
+            data["legacy_lovelace_views"] = options.pop("views", data.get("views", []))
             data["views"] = []
-            options.pop("views", None)
-        hass.config_entries.async_update_entry(
-            entry, data=data, options=options, version=2
-        )
-    return entry.version == 2
+        else:
+            for settings in (data, options):
+                if "views" in settings:
+                    settings["views"] = [
+                        {key: value for key, value in view.items() if key != "app_id"}
+                        for view in settings["views"]
+                    ]
+    hass.config_entries.async_update_entry(entry, data=data, options=options, version=3)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -163,6 +169,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.options.get("views", entry.data["views"]),
         runtime.defaults,
         entry.entry_id in runtime.paused,
+        entry.options.get("device_ip", entry.data.get("device_ip")) or None,
     )
     if previous := runtime.reloading.get(entry.entry_id):
         display.restore(previous)
