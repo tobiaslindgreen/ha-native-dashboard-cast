@@ -18,11 +18,11 @@
         }
       },
       "view": {
-        "title": "Schedule a Lovelace view",
-        "description": "Enter the dashboard and view paths from Home Assistant. For a webpage, create a Lovelace view with a Webpage card first.",
+        "title": "Schedule a webpage",
+        "description": "Enter the HTTPS URL registered as your Web Receiver in Google Cast Developer Console and its App ID.",
         "data": {
-          "dashboard_path": "Dashboard path",
-          "view_path": "View path",
+          "page_url": "Registered receiver HTTPS URL",
+          "app_id": "Google Cast App ID",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -50,7 +50,7 @@
     },
     "error": {
       "not_cast": "Choose a media player from Google Cast.",
-      "invalid_view": "Check the paths, times and volume.",
+      "invalid_view": "Enter a valid HTTPS URL and your Google Cast App ID. Check the times and volume.",
       "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
     }
   },
@@ -59,9 +59,9 @@
       "init": {
         "title": "Configure Native Dashboard Cast",
         "menu_options": {
-          "add_view": "Add view",
-          "edit_view": "Edit view",
-          "remove_view": "Remove view"
+          "add_view": "Add page",
+          "edit_view": "Edit page",
+          "remove_view": "Remove page"
         },
         "data": {
           "interval": "Polling interval in seconds",
@@ -74,10 +74,10 @@
         }
       },
       "add_view": {
-        "title": "Add view",
+        "title": "Add page",
         "data": {
-          "dashboard_path": "Dashboard path",
-          "view_path": "View path",
+          "page_url": "Registered receiver HTTPS URL",
+          "app_id": "Google Cast App ID",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -87,16 +87,16 @@
         }
       },
       "edit_view": {
-        "title": "Choose a view to edit",
+        "title": "Choose a page to edit",
         "data": {
           "view": "View"
         }
       },
       "edit_settings": {
-        "title": "Edit view",
+        "title": "Edit page",
         "data": {
-          "dashboard_path": "Dashboard path",
-          "view_path": "View path",
+          "page_url": "Registered receiver HTTPS URL",
+          "app_id": "Google Cast App ID",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -106,17 +106,17 @@
         }
       },
       "remove_view": {
-        "title": "Choose a view to remove",
+        "title": "Choose a page to remove",
         "data": {
           "view": "View"
         }
       }
     },
     "abort": {
-      "last_view": "Keep at least one view or remove the display entry."
+      "last_view": "Keep at least one page or remove the display entry."
     },
     "error": {
-      "invalid_view": "Check the paths, times and volume.",
+      "invalid_view": "Enter a valid HTTPS URL and your Google Cast App ID. Check the times and volume.",
       "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
     }
   }
