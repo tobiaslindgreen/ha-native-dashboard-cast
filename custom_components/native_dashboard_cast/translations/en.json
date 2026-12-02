@@ -14,15 +14,15 @@
         "description": "Choose a media player from the Google Cast integration.",
         "data": {
           "entity_id": "Google Cast display",
-          "name": "Display name"
+          "name": "Display name",
+          "device_ip": "Cast device IP address"
         }
       },
       "view": {
         "title": "Schedule a webpage",
-        "description": "Enter the HTTPS URL registered as your Web Receiver in Google Cast Developer Console and its App ID.",
+        "description": "Enter the address of the page you want to show. Local HTTP and HTTPS URLs are accepted.",
         "data": {
-          "page_url": "Registered receiver HTTPS URL",
-          "app_id": "Google Cast App ID",
+          "page_url": "Webpage URL",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -50,8 +50,9 @@
     },
     "error": {
       "not_cast": "Choose a media player from Google Cast.",
-      "invalid_view": "Enter a valid HTTPS URL and your Google Cast App ID. Check the times and volume.",
-      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
+      "invalid_view": "Enter a valid HTTP or HTTPS URL and check the times and volume.",
+      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times.",
+      "invalid_ip": "Enter the IP address of the display or leave the field blank."
     }
   },
   "options": {
@@ -61,7 +62,8 @@
         "menu_options": {
           "add_view": "Add page",
           "edit_view": "Edit page",
-          "remove_view": "Remove page"
+          "remove_view": "Remove page",
+          "device": "Change Cast device IP address"
         },
         "data": {
           "interval": "Polling interval in seconds",
@@ -76,8 +78,7 @@
       "add_view": {
         "title": "Add page",
         "data": {
-          "page_url": "Registered receiver HTTPS URL",
-          "app_id": "Google Cast App ID",
+          "page_url": "Webpage URL",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -95,8 +96,7 @@
       "edit_settings": {
         "title": "Edit page",
         "data": {
-          "page_url": "Registered receiver HTTPS URL",
-          "app_id": "Google Cast App ID",
+          "page_url": "Webpage URL",
           "start": "Start time",
           "end": "End time",
           "gate": "Control entity",
@@ -110,14 +110,22 @@
         "data": {
           "view": "View"
         }
+      },
+      "device": {
+        "title": "Cast device IP address",
+        "description": "Optional. Use the IP address of the Hub, not the webpage server.",
+        "data": {
+          "device_ip": "Cast device IP address"
+        }
       }
     },
     "abort": {
       "last_view": "Keep at least one page or remove the display entry."
     },
     "error": {
-      "invalid_view": "Enter a valid HTTPS URL and your Google Cast App ID. Check the times and volume.",
-      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times."
+      "invalid_view": "Enter a valid HTTP or HTTPS URL and check the times and volume.",
+      "invalid_defaults": "Enter an interval of 5 to 300 seconds and valid times.",
+      "invalid_ip": "Enter the IP address of the display or leave the field blank."
     }
   }
 }
