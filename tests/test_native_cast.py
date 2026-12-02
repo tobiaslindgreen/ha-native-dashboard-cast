@@ -1,5 +1,6 @@
 """Exercise the schedule and Cast action against Home Assistant Core."""
 
+import json
 from datetime import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -7,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant import config_entries, loader
 from homeassistant.bootstrap import async_load_base_functionality
-from homeassistant.components.cast import services as cast_services
+from homeassistant.components.cast.media_player import CastMediaPlayerEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -16,12 +17,18 @@ from custom_components.native_dashboard_cast import (
     async_setup,
 )
 from custom_components.native_dashboard_cast.config_flow import NativeCastConfigFlow
-from custom_components.native_dashboard_cast.model import DOMAIN, NATIVE_APP, Defaults
+from custom_components.native_dashboard_cast.model import DOMAIN, Defaults
 from custom_components.native_dashboard_cast.monitor import Display
 
 PLAYER = "media_player.kitchen"
 GROUP = "media_player.house"
-CAST_DATA = {"entity_id": PLAYER, "dashboard_path": "lovelace", "view_path": "nginx"}
+APP_ID = "1A2B3C4D"
+PAGE = "https://display.example.net/"
+CAST_DATA = {
+    "entity_id": PLAYER,
+    "media_content_type": "cast",
+    "media_content_id": json.dumps({"app_id": APP_ID}),
+}
 
 
 @pytest.fixture
@@ -40,13 +47,11 @@ async def hass(tmp_path):
 
 
 @pytest.fixture
-def receiver(hass, monkeypatch):
+def receiver(hass):
     cast = AsyncMock()
     stop = AsyncMock()
     volume = AsyncMock()
-    # Keep Core's registration and schema, replacing only the hardware handler.
-    monkeypatch.setattr(cast_services, "_handle_show_view", cast)
-    cast_services.async_setup_services(hass)
+    hass.services.async_register("media_player", "play_media", cast)
     hass.services.async_register("media_player", "turn_off", stop)
     hass.services.async_register("media_player", "volume_set", volume)
     return SimpleNamespace(cast=cast, stop=stop, volume=volume)
@@ -61,8 +66,8 @@ def display(hass):
         PLAYER,
         [
             {
-                "dashboard_path": "lovelace",
-                "view_path": "nginx",
+                "page_url": PAGE,
+                "app_id": APP_ID,
                 "volume": 5,
                 "speaker_groups": [GROUP],
             }
@@ -82,7 +87,7 @@ async def test_native_service_and_recovery(hass, receiver, display):
     await display._check()
     assert receiver.cast.await_count == 1
 
-    hass.states.async_set(PLAYER, "playing", {"app_id": NATIVE_APP})
+    hass.states.async_set(PLAYER, "playing", {"app_id": APP_ID})
     await display._check()
     assert display.status == "casting"
     assert receiver.volume.await_args.args[0].data["volume_level"] == 0.05
@@ -108,7 +113,7 @@ async def test_group_and_pause_preserve_unmanaged_apps(hass, receiver, display):
     receiver.cast.assert_not_awaited()
 
     hass.states.async_set(GROUP, "off")
-    hass.states.async_set(PLAYER, "playing", {"app_id": NATIVE_APP})
+    hass.states.async_set(PLAYER, "playing", {"app_id": APP_ID})
     await display._check()
     assert display.status == "external_cast"
 
@@ -121,7 +126,7 @@ async def test_group_and_pause_preserve_unmanaged_apps(hass, receiver, display):
     await hass.services.async_call(DOMAIN, "resume_casting", {}, blocking=True)
     hass.states.async_set(PLAYER, "off")
     await display._check()
-    hass.states.async_set(PLAYER, "playing", {"app_id": NATIVE_APP})
+    hass.states.async_set(PLAYER, "playing", {"app_id": APP_ID})
     await display._check()
 
     await hass.services.async_call(DOMAIN, "stop_casting", {}, blocking=True)
@@ -159,20 +164,67 @@ async def test_flow_and_yaml_validation(hass):
     result = await flow.async_step_user()
     assert result["menu_options"] == ["display", "defaults"]
     result = await flow.async_step_view()
-    assert result["data_schema"]({"view_path": "nginx"})["dashboard_path"] == "lovelace"
+    assert (
+        result["data_schema"]({"page_url": PAGE, "app_id": APP_ID})["page_url"] == PAGE
+    )
     result = await flow.async_step_view(
-        {"dashboard_path": "https://example.net", "view_path": "nginx"}
+        {"page_url": "http://example.net", "app_id": APP_ID}
     )
     assert result["errors"] == {"base": "invalid_view"}
 
     validated = CONFIG_SCHEMA(
         {
             DOMAIN: {
-                "displays": [{"entity_id": PLAYER, "views": [{"view_path": "nginx"}]}]
+                "displays": [
+                    {
+                        "entity_id": PLAYER,
+                        "views": [{"page_url": PAGE, "app_id": APP_ID.lower()}],
+                    }
+                ]
             }
         }
     )
-    assert validated[DOMAIN]["displays"][0]["views"][0]["dashboard_path"] == "lovelace"
+    assert validated[DOMAIN]["displays"][0]["views"][0]["app_id"] == APP_ID
+
+
+async def test_core_launches_the_registered_app_id(hass):
+    launch = AsyncMock()
+    player = SimpleNamespace(
+        hass=hass,
+        _get_chromecast=lambda: object(),
+        _start_app=lambda app_id: None,
+    )
+
+    async def executor(function, app_id):
+        assert function == player._start_app
+        await launch(app_id)
+
+    player.hass = SimpleNamespace(async_add_executor_job=executor)
+    await CastMediaPlayerEntity.async_play_media(
+        player, CAST_DATA["media_content_type"], CAST_DATA["media_content_id"]
+    )
+    launch.assert_awaited_once_with(APP_ID)
+
+
+async def test_waits_for_the_scheduled_app_when_switching(hass, receiver, display):
+    await display._check()
+    hass.states.async_set(PLAYER, "idle", {"app_id": APP_ID})
+    await display._check()
+    assert display.status == "casting"
+
+    new_app = "2B3C4D5E"
+    display.views.insert(
+        0, {"page_url": "https://display.example.net/night", "app_id": new_app}
+    )
+    await display._check()
+    await display._check()
+    assert display.status == "starting"
+    assert receiver.cast.await_count == 2
+
+    hass.states.async_set(PLAYER, "idle", {"app_id": new_app})
+    await display._check()
+    assert display.status == "casting"
+    assert display.attributes["scheduled_app_id"] == new_app
 
 
 @pytest.mark.parametrize(
