@@ -1,58 +1,63 @@
 # Native Dashboard Cast
 
-Keep a Home Assistant dashboard on one or more Google Cast displays, including Nest Hub. Set a schedule per display and let the view resume once the display becomes free.
+Schedule your own websites on a Google Cast display. Home Assistant starts each registered Google Cast Web Receiver through its built-in Google Cast integration. The display opens the receiver URL itself. It does not open the Home Assistant frontend.
 
-The integration calls [`cast.show_lovelace_view`](https://www.home-assistant.io/actions/cast.show_lovelace_view/). Home Assistant's [Cast service](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/cast/services.py) sends the request to its [Cast media player](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/cast/media_player.py), which uses [HomeAssistantController](https://github.com/home-assistant-libs/pychromecast/blob/14.1.1/pychromecast/controllers/homeassistant.py). Home Assistant handles discovery, authentication, and the Cast connection.
+## Register the page with Google Cast
+
+1. Serve the page from your Nginx server at an HTTPS address that the display can reach. The display needs to trust the certificate and resolve the hostname. Use the actual website URL served by Nginx and avoid a Supervisor ingress URL that requires a Home Assistant session.
+2. Copy [cast-receiver.js](cast-receiver.js) onto the Nginx server. Then add these two lines to the HTML of the page you want to cast. Serve the rest of the website as before.
+
+   ```html
+   <script defer src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+   <script defer src="/cast-receiver.js"></script>
+   ```
+
+3. In the [Google Cast SDK Developer Console](https://cast.google.com/publish/), create a **Custom Receiver**. Enter the HTTPS URL of that webpage as the receiver URL. Copy the App ID shown in the console.
+4. For a test with an unpublished app, [register the Cast device](https://developers.google.com/cast/docs/registration) in the same console. Google charges a one-time USD 5 developer account registration fee. See the [Developer Console documentation](https://developers.google.com/cast/docs/registration) for the latest process.
+5. For a new URL, update the URL in the Google Cast console or register another receiver if both URLs should remain available. Change the corresponding URL and App ID in the Home Assistant entry. The App ID determines the URL the display opens. Home Assistant uses the URL field as a configuration label.
+
+If your site calls the Home Assistant API, keep using its existing API authentication. The integration does not need your long-lived access token. Keep the token on the server if you control the site. JavaScript and HTML delivered to a browser or Cast device can be inspected, including any token embedded in them.
 
 ## Install
 
-1. Set up [Google Cast](https://www.home-assistant.io/integrations/cast/) and check that your display appears as a `media_player` entity. Home Assistant must have a valid HTTPS address that the display can reach.
-2. In HACS, open **Custom repositories** from the menu. Add `https://github.com/tobiaslindgreen/ha-native-dashboard-cast` as an **Integration**.
+1. Install and configure [Google Cast](https://www.home-assistant.io/integrations/cast/) and verify that the display appears as a `media_player` entity.
+2. In HACS, choose **Custom repositories** from the menu. Add `https://github.com/tobiaslindgreen/ha-native-dashboard-cast` as an **Integration**.
 3. Download **Native Dashboard Cast** and restart Home Assistant. For manual installation, copy `custom_components/native_dashboard_cast` into your Home Assistant `custom_components` folder before restarting.
-4. Go to **Settings → Devices & services → Add integration → Native Dashboard Cast → Add a display**. Select the Google Cast media player and enter the Lovelace dashboard and view paths.
-5. Turn off other automations that send dashboards to the same display. If a Home Assistant Cast session is already running on the display, end it once so the schedule can take over.
+4. Go to **Settings → Devices & services → Add integration → Native Dashboard Cast → Add a display**. Select the player and enter the receiver HTTPS URL and App ID.
+5. Turn off other automations that send dashboards to the same display. If a cast session is already running on the display, end it so the schedule can take over.
 
 The minimum Home Assistant version is 2026.11.0.
 
-## Show an Nginx page on a Nest Hub
+### Upgrading from 0.1.0
 
-1. Create a Lovelace view with a unique path such as `nginx`.
-2. Add a [Webpage card](https://www.home-assistant.io/dashboards/iframe/) and enter the absolute HTTPS URL of the Nginx page. Use a URL and certificate the Hub can resolve and validate. Use an absolute URL even when the page is served by Home Assistant itself.
-3. Try the action below in **Developer tools → Actions**. Replace the three values with your player and paths. Wait for the Nginx page to appear on the Hub. This is the same action the scheduler uses.
-4. Stop the test Cast session and add that dashboard and view to Native Dashboard Cast.
+Version 0.2.0 switches from Lovelace views to registered webpages. Existing displays and global settings are kept. Open **Configure** on each display, then add a page with the registered URL and App ID. Casting remains inactive until you add a page. For YAML users, update your YAML to the example below before restarting.
+
+## Test a registered page
+
+Run this action in **Developer tools → Actions** with your display entity and the App ID from Google:
 
 ```yaml
-action: cast.show_lovelace_view
-data:
+action: media_player.play_media
+target:
   entity_id: media_player.kitchen_hub
-  dashboard_path: lovelace
-  view_path: nginx
+data:
+  media_content_type: cast
+  media_content_id: '{"app_id":"1A2B3C4D"}'
 ```
 
-Example Lovelace view in the dashboard's YAML editor:
+This is the same action the scheduler uses. [Home Assistant's Google Cast media player](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/cast/media_player.py) passes the App ID to the Cast device over its existing Cast connection. The [Google Cast Web Receiver SDK](https://developers.google.com/cast/docs/web_receiver/basic) starts on the registered page. The receiver script asks Google's SDK to keep this non-media app open while idle. If the device closes it, the scheduler can start it again. The diagnostic sensor confirms the active Cast app ID. Rendering needs a visual check on the display.
 
-```yaml
-views:
-  - title: Nginx
-    path: nginx
-    cards:
-      - type: iframe
-        url: https://display.example.net/
-        aspect_ratio: "16:9"
-        hide_background: true
-```
-
-If Lovelace loads but the page is blank, check that Nginx permits the Home Assistant Cast receiver origin in its framing policy. `X-Frame-Options: DENY` and `SAMEORIGIN` can block the card. If you use `Content-Security-Policy`, the `frame-ancestors` rule for the display page needs to allow `https://cast.home-assistant.io` and any other origin where you intend to embed it. Keep restrictions on other routes. The Hub must also be able to load any assets used by the page. A Supervisor ingress URL can depend on a browser login session, so use the HTTPS address of the display page itself.
+If the Cast app does not open, check the Google Console registration, the Hub's development registration for unpublished apps, the HTTPS certificate and the hostname. If the app starts but the page is blank, check the Nginx access logs and the receiver page's JavaScript and asset URLs.
 
 ## Schedules and controls
 
-Add a separate entry for each screen. Open **Configure** on a screen to add, change, or remove views. The first matching view wins when windows overlap. A window can cross midnight. Equal start and end times mean all day. Times use the Home Assistant time zone.
+Add one entry per display. Open **Configure** on a display to add, change, or remove pages. The first matching page wins when windows overlap. A window can cross midnight. Equal start and end times mean all day. Times use the Home Assistant time zone.
 
-To change settings shared by all displays, add the integration again and choose **Set global defaults**. You can set a default time window, check interval, log level, control entity, and offline notifications. Each view can override its time window and set its own control entity, volume and speaker groups. A control entity allows casting when its state is `on`, `true`, `home`, or `open`, unless you enter a specific state. If you select speaker groups, the integration waits while any selected group reports playing, paused or buffering.
+To change settings shared by all displays, add the integration again and choose **Set global defaults**. You can set a default time window, check interval, log level, control entity, and offline notifications. Each page can override its time window and set its own control entity, volume and speaker groups. A control entity allows casting when its state is `on`, `true`, `home`, or `open`, unless you enter a specific state. If you select speaker groups, the integration waits while any selected group reports playing, paused or buffering.
 
-The scheduler checks the Cast entity before starting or stopping a dashboard. If a display reports another receiver app or is playing media, the integration waits. Google Assistant and timers can only be detected when Google Cast reports relevant activity. The integration retries failed requests with a delay that grows to five minutes. It reports when a display has been offline for two minutes during an active window and clears the notice after recovery.
+The scheduler checks the Cast entity before starting or stopping a page. If a display reports another receiver app or is playing media, the integration waits. Google Assistant and timers can only be detected when Google Cast reports relevant activity. The integration retries failed requests with a delay that grows to five minutes. It reports when a display has been offline for two minutes during an active window and clears the notice after recovery.
 
-The diagnostic sensor shows the scheduler state, last Cast request and request count. `casting` means the official receiver is active after a Cast request. The Google Cast entity does not expose whether the individual web page rendered or a timer is running. An existing native Cast session that the integration did not start shows as `external_cast`, including a session that survived a Home Assistant restart.
+An active registered app that the scheduler did not start shows as `external_cast`, including a session that survived a Home Assistant restart.
 
 ### Actions
 
@@ -67,9 +72,9 @@ All actions require Home Assistant admin access. Pause and resume apply until Ho
 | `native_dashboard_cast.set_end_time` | `time`, local time. |
 | `native_dashboard_cast.set_logging_level` | `level`, from debug through critical. |
 
-### YAML and migration
+### YAML
 
-The YAML below imports each display once. Use **Configure** in the UI for later view edits. Global settings remain editable in YAML or through a global settings entry. Move your old display names or IP addresses to the corresponding Google Cast entities. Map Lovelace URLs to their dashboard and view paths. For a standalone page, create a Lovelace view with a Webpage card before setting its paths.
+This YAML imports each display once. Use **Configure** in the UI for later edits. Global settings remain editable in YAML or through a global settings entry.
 
 ```yaml
 native_dashboard_cast:
@@ -81,8 +86,8 @@ native_dashboard_cast:
     - entity_id: media_player.kitchen_hub
       name: Kitchen Hub
       views:
-        - dashboard_path: lovelace
-          view_path: nginx
+        - page_url: https://display.example.net/
+          app_id: 1A2B3C4D
           volume: 5
           speaker_groups:
             - media_player.whole_house_audio
@@ -97,6 +102,4 @@ uv run --no-project --python 3.14 --with 'homeassistant==2026.11.3' \
   --with 'PyChromecast==14.1.1' --with pytest --with pytest-asyncio python -m pytest
 ```
 
-For a real display, verify the page with the native action first. Then start Spotify or YouTube, check that the display remains busy, and stop playback to check that the dashboard returns. The test suite uses real Home Assistant Core with a simulated Cast display. It cannot verify Nest Hub rendering, Nginx connectivity, or a particular router configuration.
-
-[Continuously Casting Dashboards](https://github.com/b0mbays/continuously_casting_dashboards) is the feature reference for this project.
+The test suite uses real Home Assistant Core with a simulated Cast display. Use the test action above to verify Google registration, connectivity and rendering on your physical device.
